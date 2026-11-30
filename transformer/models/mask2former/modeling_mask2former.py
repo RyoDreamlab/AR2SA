@@ -2339,7 +2339,7 @@ class Mask2FormerTransformerModule(nn.Module):
 
         # print(sim.shape) torch.Size([100, 5])
         # print(query_features.shape) torch.Size([100, 5, 256])
-        # print(prompt_features_projected.shape) torch.Size([1, 5, 256])
+
 
         if prompt_features_projected is not None:
             query_features = query_features + torch.einsum("qbn, nbc -> qbc", sim.unsqueeze(-1),prompt_features_projected)
