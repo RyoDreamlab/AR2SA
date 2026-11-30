@@ -45,6 +45,7 @@ import math
 if is_scipy_available():
     from scipy.optimize import linear_sum_assignment
 
+
 logger = logging.get_logger(__name__)
 
 
