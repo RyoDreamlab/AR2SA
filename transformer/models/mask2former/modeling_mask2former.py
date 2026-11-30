@@ -2338,9 +2338,6 @@ class Mask2FormerTransformerModule(nn.Module):
         sim = torch.cosine_similarity(self.queries_embedder.weight.unsqueeze(1), prompt_features_projected, dim=-1)
 
         # print(sim.shape) torch.Size([100, 5])
-        # print(query_features.shape) torch.Size([100, 5, 256])
-
-
         if prompt_features_projected is not None:
             query_features = query_features + torch.einsum("qbn, nbc -> qbc", sim.unsqueeze(-1),prompt_features_projected)
 
