@@ -2548,9 +2548,6 @@ class Mask2FormerModel(Mask2FormerPreTrainedModel):
         )
        
         mask_feat_L = 0
-        pre_decoder_L = 0
-        
-        
         if audio_boost_mask is not None:
             mask_features = pixel_level_module_output.decoder_last_hidden_state + torch.nn.functional.interpolate(audio_boost_mask.unsqueeze(1), size=pixel_level_module_output.decoder_last_hidden_state.shape[-2:],
                 mode="bilinear")
