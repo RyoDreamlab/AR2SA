@@ -1470,7 +1470,7 @@ class Mask2FormerPixelLevelModule(nn.Module):
         
         
         
-    def forward(self, pixel_values: Tensor, audio_boost_mask, output_hidden_states: bool = False) -> Mask2FormerPixelLevelModuleOutput:
+    def forward(self, pixel_values: Tensor, output_hidden_states: bool = False) -> Mask2FormerPixelLevelModuleOutput:
         backbone_features = self.encoder(pixel_values).feature_maps
         decoder_output = self.decoder(backbone_features, output_hidden_states=output_hidden_states)
 
