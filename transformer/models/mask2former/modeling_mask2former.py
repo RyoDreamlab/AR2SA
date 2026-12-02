@@ -1896,7 +1896,6 @@ class Mask2FormerMaskedAttentionDecoder(nn.Module):
         pre_anchor_intermediate_mask_predictions: Optional[tuple] = None,
         pre_anchor_intermediate: Optional[tuple] = None,
         aux_multi_stage_features: Optional[Tensor]=None,
-        aux_multi_stage_positional_embeddings: Optional[Tensor]=None,
     ):
         r"""
         Args:
@@ -2195,7 +2194,7 @@ class Mask2FormerTransformerModule(nn.Module):
             
     ) -> Mask2FormerMaskedAttentionDecoderOutput:
 
-        aux_multi_stage_features,aux_multi_stage_positional_embeddings = [],[]
+        aux_multi_stage_features = []
         multi_stage_features, multi_stage_positional_embeddings = [],[]
         size_list,entropy_map_list = [],[]
         # print(audio_boost_mask.shape) [5,384,384]
