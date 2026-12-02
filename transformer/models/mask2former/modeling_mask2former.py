@@ -2544,7 +2544,7 @@ class Mask2FormerModel(Mask2FormerPreTrainedModel):
             pixel_mask = torch.ones((batch_size, height, width), device=pixel_values.device)
 
         pixel_level_module_output = self.pixel_level_module(
-            pixel_values=pixel_values, audio_boost_mask=audio_boost_mask, output_hidden_states=output_hidden_states
+            pixel_values=pixel_values, output_hidden_states=output_hidden_states
         )
        
         mask_feat_L = 0
