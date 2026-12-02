@@ -2198,11 +2198,8 @@ class Mask2FormerTransformerModule(nn.Module):
         aux_multi_stage_features,aux_multi_stage_positional_embeddings = [],[]
         multi_stage_features, multi_stage_positional_embeddings = [],[]
         size_list,entropy_map_list = [],[]
-        anchor_L_audio = 0
-        anchor_L_feat = 0.0
-        anchor_L_pos  = 0.0
         # print(audio_boost_mask.shape) [5,384,384]
-        loss_bce, loss_conf,loss_feat_dist, loss_mmd,multiSales_diceloss =0.0,0.0,0.0,0.0,0.0
+        loss_bce, loss_conf,loss_feat_dist, loss_mmd =0.0,0.0,0.0,0.0
         low = 0.4
         high = 0.6      
         if audio_boost_mask is not None:
@@ -2359,7 +2356,7 @@ class Mask2FormerTransformerModule(nn.Module):
             pre_intermediate_mask_predictions=pre_intermediate_mask_predictions,
             pre_intermediate=pre_intermediate,
         )
-        loss_audio_text = loss_conf + loss_mmd + multiSales_diceloss# + final_loss#+ loss_feat_dist + loss_tv
+        loss_audio_text = loss_conf + loss_mmd
 
         return decoder_output,loss_audio_text
 
