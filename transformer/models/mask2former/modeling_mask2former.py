@@ -2199,7 +2199,7 @@ class Mask2FormerTransformerModule(nn.Module):
         multi_stage_features, multi_stage_positional_embeddings = [],[]
         size_list,entropy_map_list = [],[]
         # print(audio_boost_mask.shape) [5,384,384]
-        loss_bce, loss_conf,loss_feat_dist, loss_mmd =0.0,0.0,0.0,0.0
+        lloss_conf,loss_mmd =0.0,0.0
         low = 0.4
         high = 0.6      
         if audio_boost_mask is not None:
