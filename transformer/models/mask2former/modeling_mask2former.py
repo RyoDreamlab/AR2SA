@@ -2488,8 +2488,6 @@ class Mask2FormerModel(Mask2FormerPreTrainedModel):
         self.transformer_module = Mask2FormerTransformerModule(in_features=config.feature_size, config=config)
         
         self.post_init()
-        # self.maskparam = nn.Parameter(torch.tensor(1.0))
-
     @add_start_docstrings_to_model_forward(MASK2FORMER_INPUTS_DOCSTRING)
     @replace_return_docstrings(output_type=Mask2FormerModelOutput, config_class=_CONFIG_FOR_DOC)
     
@@ -2581,7 +2579,6 @@ class Mask2FormerModel(Mask2FormerPreTrainedModel):
             output_attentions=output_attentions,
             audio_boost_mask=audio_boost_mask,
             anchor_audio_boost_mask = anchor_audio_boost_mask,
-            anchor_pixel_level_module_output_decoder=None,
             iter = iter,
             batch_id=batch_id
         )
