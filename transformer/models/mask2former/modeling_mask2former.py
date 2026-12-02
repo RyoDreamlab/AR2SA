@@ -1891,11 +1891,9 @@ class Mask2FormerMaskedAttentionDecoder(nn.Module):
         audio_boost_mask: Optional[torch.Tensor] = None,
         anchor_pixel_embeddings: Optional[torch.Tensor] = None,
         anchor_audio_boost_mask: Optional[torch.Tensor] = None,
-        pre_intermediate_mask_predictions: Optional[tuple] = None,
         pre_intermediate: Optional[tuple] = None,
         pre_anchor_intermediate_mask_predictions: Optional[tuple] = None,
         pre_anchor_intermediate: Optional[tuple] = None,
-        aux_multi_stage_features: Optional[Tensor]=None,
     ):
         r"""
         Args:
@@ -2194,11 +2192,10 @@ class Mask2FormerTransformerModule(nn.Module):
             
     ) -> Mask2FormerMaskedAttentionDecoderOutput:
 
-        aux_multi_stage_features = []
         multi_stage_features, multi_stage_positional_embeddings = [],[]
         size_list,entropy_map_list = [],[]
         # print(audio_boost_mask.shape) [5,384,384]
-        lloss_conf,loss_mmd =0.0,0.0
+        loss_conf,loss_mmd =0.0,0.0
         low = 0.4
         high = 0.6      
         if audio_boost_mask is not None:
@@ -2337,7 +2334,7 @@ class Mask2FormerTransformerModule(nn.Module):
             query_features = query_features + torch.einsum("qbn, nbc -> qbc", sim.unsqueeze(-1),prompt_features_projected)
 
        
-        pre_intermediate_mask_predictions, pre_intermediate, anchor_pre_intermediate_mask_predictions, anchor_pre_intermediate = (), (), (), ()
+        pre_intermediate, anchor_pre_intermediate_mask_predictions, anchor_pre_intermediate = (), (), ()
 
         decoder_output,anchor_L = self.decoder(
             inputs_embeds=query_features,
@@ -2352,7 +2349,6 @@ class Mask2FormerTransformerModule(nn.Module):
             return_dict=True,
             audio_boost_mask=audio_boost_mask,
             anchor_audio_boost_mask=anchor_audio_boost_mask,
-            pre_intermediate_mask_predictions=pre_intermediate_mask_predictions,
             pre_intermediate=pre_intermediate,
         )
         loss_audio_text = loss_conf + loss_mmd
