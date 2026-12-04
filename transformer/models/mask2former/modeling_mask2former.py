@@ -2025,10 +2025,6 @@ class Mask2FormerMaskedAttentionDecoder(nn.Module):
             outputs = [hidden_states, all_hidden_states, attentions, intermediate, intermediate_mask_predictions]
             return tuple(v for v in outputs if v is not None)
             
-        
-        # hidden_states = pre_hidden_states.transpose(1,0)+hidden_states
-        # all_hidden_states = tuple(a + b for a, b in zip(pre_all_hidden_states,all_hidden_states))
-        # attentions = tuple(a + b for a, b in zip(attentions,pre_attentions))
         return Mask2FormerMaskedAttentionDecoderOutput(
             last_hidden_state=hidden_states,
             hidden_states=all_hidden_states,
