@@ -199,6 +199,3 @@ The script saves tensors under `<audio_cache_dir>/<task>/<split>/<uid>.pt`. The 
 Existing comparison figures and summary CSV files are available in [`VIS_PTH_COMPARE_THREE_TFS/COMPARE/`](VIS_PTH_COMPARE_THREE_TFS/COMPARE/). 
 </details>
 
-## Publication and Citation
-
-The project title is **AR2SA: Geometric Polarization of Ambiguous Regions towards Silent and Audio States for Audio-Visual Segmentation** (Under review). 
