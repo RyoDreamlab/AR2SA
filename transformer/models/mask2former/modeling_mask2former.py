@@ -2185,13 +2185,12 @@ class Mask2FormerTransformerModule(nn.Module):
             batch_id: Optional[str]=None,
             
     ) -> Mask2FormerMaskedAttentionDecoderOutput:
-
         multi_stage_features, multi_stage_positional_embeddings = [],[]
         size_list,entropy_map_list = [],[]
         # print(audio_boost_mask.shape) [5,384,384]
         loss_conf,loss_mmd =0.0,0.0
         low = 0.4
-        high = 0.6      
+        high = 0.6
         if audio_boost_mask is not None:
             for i in range(self.num_feature_levels):
                 size_list.append(multi_scale_features[i].shape[-2:])
@@ -2199,20 +2198,37 @@ class Mask2FormerTransformerModule(nn.Module):
                 H, W = size_list[-1]
                 position_embed = self.position_embedder(multi_scale_features[i], None).flatten(2).permute(0, 2, 1) # [B, HW, C]
                 audio_prompt = nn.functional.interpolate(audio_boost_mask.unsqueeze(1), size=size_list[-1], mode="bilinear").flatten(2).squeeze(1) # [B, HW]
+
                 # RD
                 ## Ambiguity Quantification
                 # 区分三个区域
                 all_mask_s = audio_prompt <= low
                 all_mask_a = audio_prompt >= high
-                uncertain_mask = (audio_prompt > low) & (audio_prompt < high)
+
+                # ODS
+                # 收集整个 Batch 的特征用于计算协方差
+                # 为 ODS 提供一个考虑特征尺度和相关性的距离度量，判断 audio silence 两个中心相隔多远
+                all_s_feat = position_embed[all_mask_s]
+                all_a_feat = position_embed[all_mask_a]
+                inv_cov = torch.eye(position_embed.shape[-1], device=position_embed.device)
+
+                if all_a_feat.shape[0] > 10: # 如果 batch 内有足够的物体像素
+                    feat_combined = torch.cat([all_s_feat, all_a_feat], dim=0)
+                    mean_global = feat_combined.mean(0, keepdim=True)
+                    feat_centered = feat_combined - mean_global
+                    cov = (feat_centered.T @ feat_centered) / (feat_centered.shape[0] - 1)
+                    cov = cov + 1e-5 * torch.eye(cov.shape[0], device=cov.device)
+                    inv_cov = torch.inverse(cov)
+
                 # Binary Entropy Loss
                 # 衡量 Audio Mask 的不确定性 当 (p=0.5) 时，熵最大，代表模型最不确定；当 (p) 接近 0 或 1 时，熵逐渐降低，代表模型更加确信预测结果
                 entropy_map = -(audio_prompt * torch.log(audio_prompt + eps) + (1 - audio_prompt) * torch.log(1 - audio_prompt + eps))
                 entropy_map = entropy_map / torch.log(torch.tensor(2.0, device=audio_prompt.device))
+                uncertain_mask = (audio_prompt > low) & (audio_prompt < high)
                 # 衡量之后对不确定区域进行penalty 只要像素落在不确定区域内，它就会受到较强的惩罚
                 penalty_map = torch.zeros_like(audio_prompt)
                 penalty_map[uncertain_mask] = 1.0 - 4.0 * (audio_prompt[uncertain_mask] - 0.5) ** 2
-                
+
                 sample_uncertainty = entropy_map.mean(dim=-1) + 5.0 * penalty_map.mean(dim=-1)
                 sample_weights = F.softmax(sample_uncertainty.detach(), dim=0) * 5
                 loss_conf += (sample_uncertainty * sample_weights).mean()
@@ -2227,61 +2243,33 @@ class Mask2FormerTransformerModule(nn.Module):
                 diff_y = torch.abs(m[:,:,:-1,:]-m[:,:,1:,:])
                 loss_conf += (2*((diff_x*u[:,:,:,:-1]).mean()+(diff_y*u[:,:,:-1,:]).mean()))
                 # RD
-                 # 没有可靠 Audio 区域时，执行静音对齐 并跳过当前帧后面的 ODS 中心分离、正交约束以及 HARD
+
                 batch_size = position_embed.shape[0]
                 for b in range(batch_size):
                     b_prompt = audio_prompt[b] # (HW,)
                     b_feat = position_embed[b] # (HW, C)
-                    
+
                     b_mask_a = b_prompt >= high
                     b_mask_s = b_prompt <= low
                     b_mask_u = (b_prompt > low) & (b_prompt < high)
-      
+
+                    # 没有可靠 Audio 区域时，执行静音对齐 并跳过当前帧后面的 ODS 中心分离、正交约束以及 HARD
                     if not b_mask_a.any():
                         s_center_fixed = self.silence_embed.weight
                         dist_to_silence = torch.norm(b_feat - s_center_fixed, dim=-1)
                         loss_mmd += 0.2 * dist_to_silence.mean() / batch_size
-                        continue 
+                        continue
 
-                    # ODS
-                    
-                    # 收集整个 Batch 的特征用于计算协方差
-                    # 为 ODS 提供一个考虑特征尺度和相关性的距离度量，判断 audio silence 两个中心相隔多远
-                    all_s_feat = position_embed[all_mask_s]
-                    all_a_feat = position_embed[all_mask_a]
-                    inv_cov = torch.eye(position_embed.shape[-1], device=position_embed.device)
-                    
-                    if all_a_feat.shape[0] > 10: # 如果 batch 内有足够的物体像素
-                        feat_combined = torch.cat([all_s_feat, all_a_feat], dim=0)
-                        mean_global = feat_combined.mean(0, keepdim=True)
-                        feat_centered = feat_combined - mean_global
-                        cov = (feat_centered.T @ feat_centered) / (feat_centered.shape[0] - 1)
-                        cov = cov + 1e-5 * torch.eye(cov.shape[0], device=cov.device)
-                        inv_cov = torch.inverse(cov)
-                        # --- 处理含物体样本 ---
-                        s_Feat = b_feat[b_mask_s]
-                        a_Feat = b_feat[b_mask_a]
-                        u_Feat = b_feat[b_mask_u]
-                        if s_Feat.shape[0] < 5: 
-                            continue
-                        # 提取 Audio / Silence 中心
-                        s_center = s_Feat.mean(0, keepdim=True)
-                        a_center = a_Feat.mean(0, keepdim=True)
-    
-                        # 中心分离与正交损失 类间距惩罚 (让物体中心与背景中心拉开)
-                        diff_centers = s_center - a_center
-                        d_cluster = torch.sqrt(torch.sum((diff_centers @ inv_cov) * diff_centers, dim=-1)).mean() # 只有 inv_cov 为单位矩阵时才是欧氏距离 -> 马氏距离考虑了不同特征维度的方差和相关性
-                        loss_mmd += (-0.05 * d_cluster / batch_size)#-0.1->0.05 鼓励两个中心的马氏距离增大
-                        # 正交分解
-                        s_norm = F.normalize(s_center, dim=-1)
-                        a_norm = F.normalize(a_center, dim=-1)
-                        orth_loss = ((s_norm * a_norm).sum(-1)) ** 2
-                        loss_mmd += 0.5 * orth_loss.mean() / batch_size # 鼓励两个中心的方向正交，相似度趋于 0 (其实会不会-1更好呢?)
-    
-                    # ODS
+                    # --- 处理含物体样本 ---
+                    s_Feat = b_feat[b_mask_s]
+                    a_Feat = b_feat[b_mask_a]
+                    u_Feat = b_feat[b_mask_u]
+                    if s_Feat.shape[0] < 5:
+                        continue
+                    # 提取 Audio / Silence 中心
+                    s_center = s_Feat.mean(0, keepdim=True)
+                    a_center = a_Feat.mean(0, keepdim=True)
 
-                    # HARD
-                    # 引导不确定区域中的视觉特征向音频目标或静音类别中的一个靠拢，同时拉开与另一个类别的相对距离，实现更明确的特征归属
                     # 计算不确定像素的拉力与推力
                     if u_Feat.shape[0] > 0:
                         x_norm = torch.clamp(torch.sum(u_Feat*u_Feat, dim=-1), max=1-1e-5)
@@ -2291,7 +2279,6 @@ class Mask2FormerTransformerModule(nn.Module):
                         z_s = 1 + 2*diff_s/denom_s
                         d_to_s = torch.acosh(z_s)
 
-                        
                         y_norm_a = torch.clamp(torch.sum(a_center*a_center, dim=-1), max=1-1e-5)
                         diff_a = torch.sum((u_Feat-a_center)**2, dim=-1)
                         denom_a = (1-x_norm)*(1-y_norm_a)
@@ -2300,9 +2287,18 @@ class Mask2FormerTransformerModule(nn.Module):
                         pull_dist = torch.min(d_to_s, d_to_a)
                         push_dist = torch.max(d_to_s, d_to_a)
                         loss_mmd += (pull_dist / (push_dist + 1e-6)).mean() / batch_size
-                    # HARD
-                    
-            
+
+                    # 中心分离与正交损失 类间距惩罚 (让物体中心与背景中心拉开)
+                    diff_centers = s_center - a_center
+                    d_cluster = torch.sqrt(torch.sum((diff_centers @ inv_cov) * diff_centers, dim=-1)).mean() # 只有 inv_cov 为单位矩阵时才是欧氏距离 -> 马氏距离考虑了不同特征维度的方差和相关性
+                    loss_mmd += (-0.05 * d_cluster / batch_size)#-0.1->0.05 鼓励两个中心的马氏距离增大
+                    # 正交分解
+                    s_norm = F.normalize(s_center, dim=-1)
+                    a_norm = F.normalize(a_center, dim=-1)
+                    orth_loss = ((s_norm * a_norm).sum(-1)) ** 2
+                    loss_mmd += 0.5 * orth_loss.mean() / batch_size # 鼓励两个中心的方向正交，即余弦相似度趋于 0，不是趋于 −1
+                    # ODS
+
                 # 将位置编码反馈回特征中 (根据音频 Mask 修正)
                 position_embed[audio_prompt <= low] += self.silence_embed.weight
                 position_embed[audio_prompt >= high] += self.audio_embed.weight
@@ -2313,8 +2309,8 @@ class Mask2FormerTransformerModule(nn.Module):
                     + self.level_embed.weight[i][None, :, None]
                 )
                 multi_stage_features[-1] = multi_stage_features[-1].permute(2, 0, 1)
-                entropy_map_list.append(entropy_map)       
-                
+                entropy_map_list.append(entropy_map)
+
         else:
             for i in range(self.num_feature_levels):
                 size_list.append(multi_scale_features[i].shape[-2:])
@@ -2323,7 +2319,7 @@ class Mask2FormerTransformerModule(nn.Module):
                     self.input_projections[i](multi_scale_features[i]).flatten(2)
                     + self.level_embed.weight[i][None, :, None]
                 )
-    
+
                 # Flatten (batch_size, num_channels, height, width) -> (height*width, batch_size, num_channels)
                 multi_stage_positional_embeddings[-1] = multi_stage_positional_embeddings[-1].permute(2, 0, 1)
                 multi_stage_features[-1] = multi_stage_features[-1].permute(2, 0, 1)
@@ -2334,7 +2330,7 @@ class Mask2FormerTransformerModule(nn.Module):
 
         feat = multi_stage_features[0]  # [HW, B, C]
         feat = feat.permute(1, 2, 0).reshape(5, 256, 12, 12)
-        
+
         feat_mean = feat.mean(dim=1)  # [B, H, W]
 
         _, batch_size, _ = multi_stage_features[0].shape
@@ -2348,7 +2344,7 @@ class Mask2FormerTransformerModule(nn.Module):
         if prompt_features_projected is not None:
             query_features = query_features + torch.einsum("qbn, nbc -> qbc", sim.unsqueeze(-1),prompt_features_projected)
 
-       
+
         pre_intermediate, anchor_pre_intermediate_mask_predictions, anchor_pre_intermediate = (), (), ()
 
         decoder_output,anchor_L = self.decoder(
@@ -2370,6 +2366,8 @@ class Mask2FormerTransformerModule(nn.Module):
 
         return decoder_output,loss_audio_text
 
+
+        
 
 MASK2FORMER_START_DOCSTRING = r"""
     This model is a PyTorch [torch.nn.Module](https://pytorch.org/docs/stable/nn.html#torch.nn.Module) sub-class. Use
