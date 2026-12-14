@@ -2203,6 +2203,22 @@ class Mask2FormerTransformerModule(nn.Module):
                 all_mask_s = audio_prompt <= low
                 all_mask_a = audio_prompt >= high
                 uncertain_mask = (audio_prompt > low) & (audio_prompt < high)
+                # Binary Entropy Loss
+                # 衡量 Audio Mask 的不确定性
+                entropy_map = -(audio_prompt * torch.log(audio_prompt + eps) + (1 - audio_prompt) * torch.log(1 - audio_prompt + eps))
+                entropy_map = entropy_map / torch.log(torch.tensor(2.0, device=audio_prompt.device))
+                
+                penalty_map = torch.zeros_like(audio_prompt)
+                penalty_map[uncertain_mask] = 1.0 - 4.0 * (audio_prompt[uncertain_mask] - 0.5) ** 2
+                
+                sample_uncertainty = entropy_map.mean(dim=-1) + 5.0 * penalty_map.mean(dim=-1)
+                sample_weights = F.softmax(sample_uncertainty.detach(), dim=0) * 5
+                loss_conf += (sample_uncertainty * sample_weights).mean()
+
+
+
+
+                
                 # 收集整个 Batch 的特征用于计算协方差
                 all_s_feat = position_embed[all_mask_s]
                 all_a_feat = position_embed[all_mask_a]
@@ -2215,15 +2231,7 @@ class Mask2FormerTransformerModule(nn.Module):
                     cov = (feat_centered.T @ feat_centered) / (feat_centered.shape[0] - 1)
                     cov = cov + 1e-5 * torch.eye(cov.shape[0], device=cov.device)
                     inv_cov = torch.inverse(cov)
-                entropy_map = -(audio_prompt * torch.log(audio_prompt + eps) + (1 - audio_prompt) * torch.log(1 - audio_prompt + eps))
-                entropy_map = entropy_map / torch.log(torch.tensor(2.0, device=audio_prompt.device))
                 
-                penalty_map = torch.zeros_like(audio_prompt)
-                penalty_map[uncertain_mask] = 1.0 - 4.0 * (audio_prompt[uncertain_mask] - 0.5) ** 2
-                
-                sample_uncertainty = entropy_map.mean(dim=-1) + 5.0 * penalty_map.mean(dim=-1)
-                sample_weights = F.softmax(sample_uncertainty.detach(), dim=0) * 5
-                loss_conf += (sample_uncertainty * sample_weights).mean()
 
                 m = audio_prompt.reshape(-1,1,H,W)
                 u = uncertain_mask.reshape(-1,1,H,W).float()
