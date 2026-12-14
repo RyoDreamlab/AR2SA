@@ -2204,7 +2204,7 @@ class Mask2FormerTransformerModule(nn.Module):
                 all_mask_a = audio_prompt >= high
                 uncertain_mask = (audio_prompt > low) & (audio_prompt < high)
                 # Binary Entropy Loss
-                # 衡量 Audio Mask 的不确定性
+                # 衡量 Audio Mask 的不确定性 当 (p=0.5) 时，熵最大，代表模型最不确定；当 \(p\) 接近 0 或 1 时，熵逐渐降低，代表模型更加确信预测结果
                 entropy_map = -(audio_prompt * torch.log(audio_prompt + eps) + (1 - audio_prompt) * torch.log(1 - audio_prompt + eps))
                 entropy_map = entropy_map / torch.log(torch.tensor(2.0, device=audio_prompt.device))
                 
