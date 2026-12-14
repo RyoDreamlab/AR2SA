@@ -2199,7 +2199,9 @@ class Mask2FormerTransformerModule(nn.Module):
                 H, W = size_list[-1]
                 position_embed = self.position_embedder(multi_scale_features[i], None).flatten(2).permute(0, 2, 1) # [B, HW, C]
                 audio_prompt = nn.functional.interpolate(audio_boost_mask.unsqueeze(1), size=size_list[-1], mode="bilinear").flatten(2).squeeze(1) # [B, HW]
-                # 区分三个区域 RD
+                # RD
+                ## Ambiguity Quantification
+                # 区分三个区域
                 all_mask_s = audio_prompt <= low
                 all_mask_a = audio_prompt >= high
                 uncertain_mask = (audio_prompt > low) & (audio_prompt < high)
@@ -2214,6 +2216,16 @@ class Mask2FormerTransformerModule(nn.Module):
                 sample_uncertainty = entropy_map.mean(dim=-1) + 5.0 * penalty_map.mean(dim=-1)
                 sample_weights = F.softmax(sample_uncertainty.detach(), dim=0) * 5
                 loss_conf += (sample_uncertainty * sample_weights).mean()
+                ## Ambiguity Quantification
+
+                ## Structural Regularization
+                # 比较相邻像素的 Audio Mask 值 如果相邻像素的预测差异很大，就会产生较大的惩罚
+                # 目的是主要关注不确定区域附近的空间连续性 -- 潜在的noise（游离点）
+                m = audio_prompt.reshape(-1,1,H,W)
+                u = uncertain_mask.reshape(-1,1,H,W).float()
+                diff_x = torch.abs(m[:,:,:,:-1]-m[:,:,:,1:])
+                diff_y = torch.abs(m[:,:,:-1,:]-m[:,:,1:,:])
+                loss_conf += (2*((diff_x*u[:,:,:,:-1]).mean()+(diff_y*u[:,:,:-1,:]).mean()))
                 # RD
 
 
@@ -2233,11 +2245,7 @@ class Mask2FormerTransformerModule(nn.Module):
                     inv_cov = torch.inverse(cov)
                 
 
-                m = audio_prompt.reshape(-1,1,H,W)
-                u = uncertain_mask.reshape(-1,1,H,W).float()
-                diff_x = torch.abs(m[:,:,:,:-1]-m[:,:,:,1:])
-                diff_y = torch.abs(m[:,:,:-1,:]-m[:,:,1:,:])
-                loss_conf += (2*((diff_x*u[:,:,:,:-1]).mean()+(diff_y*u[:,:,:-1,:]).mean()))
+               
                 batch_size = position_embed.shape[0]
                 for b in range(batch_size):
                     b_prompt = audio_prompt[b] # (HW,)
