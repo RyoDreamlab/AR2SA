@@ -2273,15 +2273,15 @@ class Mask2FormerTransformerModule(nn.Module):
                     s_center = s_Feat.mean(0, keepdim=True)
                     a_center = a_Feat.mean(0, keepdim=True)
 
-                    # 中心分离与正交损失 类间距惩罚 (让物体中心与背景中心拉开) 欧式距离
+                    # 中心分离与正交损失 类间距惩罚 (让物体中心与背景中心拉开)
                     diff_centers = s_center - a_center
-                    d_cluster = torch.sqrt(torch.sum((diff_centers @ inv_cov) * diff_centers, dim=-1)).mean()
+                    d_cluster = torch.sqrt(torch.sum((diff_centers @ inv_cov) * diff_centers, dim=-1)).mean() # 只有 inv_cov 为单位矩阵时才是欧氏距离
                     loss_mmd += (-0.05 * d_cluster / batch_size)#-0.1->0.05 鼓励两个中心的马氏距离增大
                     # 正交分解
                     s_norm = F.normalize(s_center, dim=-1)
                     a_norm = F.normalize(a_center, dim=-1)
                     orth_loss = ((s_norm * a_norm).sum(-1)) ** 2
-                    loss_mmd += 0.5 * orth_loss.mean() / batch_size
+                    loss_mmd += 0.5 * orth_loss.mean() / batch_size # 鼓励两个中心的方向正交，即余弦相似度趋于 0，不是趋于 −1
 
 
 
