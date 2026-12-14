@@ -2227,7 +2227,21 @@ class Mask2FormerTransformerModule(nn.Module):
                 diff_y = torch.abs(m[:,:,:-1,:]-m[:,:,1:,:])
                 loss_conf += (2*((diff_x*u[:,:,:,:-1]).mean()+(diff_y*u[:,:,:-1,:]).mean()))
                 # RD
-
+                 # 没有可靠 Audio 区域时，执行静音对齐 并跳过当前帧后面的 ODS 中心分离、正交约束以及 HARD
+                batch_size = position_embed.shape[0]
+                for b in range(batch_size):
+                    b_prompt = audio_prompt[b] # (HW,)
+                    b_feat = position_embed[b] # (HW, C)
+                    
+                    b_mask_a = b_prompt >= high
+                    b_mask_s = b_prompt <= low
+                    b_mask_u = (b_prompt > low) & (b_prompt < high)
+      
+                    if not b_mask_a.any():
+                        s_center_fixed = self.silence_embed.weight
+                        dist_to_silence = torch.norm(b_feat - s_center_fixed, dim=-1)
+                        loss_mmd += 0.2 * dist_to_silence.mean() / batch_size
+                        continue 
 
                 # ODS
                 
@@ -2244,26 +2258,6 @@ class Mask2FormerTransformerModule(nn.Module):
                     cov = (feat_centered.T @ feat_centered) / (feat_centered.shape[0] - 1)
                     cov = cov + 1e-5 * torch.eye(cov.shape[0], device=cov.device)
                     inv_cov = torch.inverse(cov)
-                
-
-               
-                batch_size = position_embed.shape[0]
-                for b in range(batch_size):
-                    b_prompt = audio_prompt[b] # (HW,)
-                    b_feat = position_embed[b] # (HW, C)
-                    
-                    b_mask_a = b_prompt >= high
-                    b_mask_s = b_prompt <= low
-                    b_mask_u = (b_prompt > low) & (b_prompt < high)
-      
-                    if not b_mask_a.any():
-                        s_center_fixed = self.silence_embed.weight
-                        dist_to_silence = torch.norm(b_feat - s_center_fixed, dim=-1)
-                        loss_mmd += 0.2 * dist_to_silence.mean() / batch_size
-                        continue 
-
-                    
-            
                     # --- 处理含物体样本 ---
                     s_Feat = b_feat[b_mask_s]
                     a_Feat = b_feat[b_mask_a]
@@ -2284,7 +2278,7 @@ class Mask2FormerTransformerModule(nn.Module):
                     orth_loss = ((s_norm * a_norm).sum(-1)) ** 2
                     loss_mmd += 0.5 * orth_loss.mean() / batch_size # 鼓励两个中心的方向正交，即余弦相似度趋于 0，不是趋于 −1
 
-                    # ODS
+                # ODS
 
                     
                     # 计算不确定像素的拉力与推力
