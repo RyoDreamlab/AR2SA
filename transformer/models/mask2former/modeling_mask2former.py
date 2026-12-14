@@ -2199,7 +2199,7 @@ class Mask2FormerTransformerModule(nn.Module):
                 H, W = size_list[-1]
                 position_embed = self.position_embedder(multi_scale_features[i], None).flatten(2).permute(0, 2, 1) # [B, HW, C]
                 audio_prompt = nn.functional.interpolate(audio_boost_mask.unsqueeze(1), size=size_list[-1], mode="bilinear").flatten(2).squeeze(1) # [B, HW]
-                # 区分三个区域
+                # 区分三个区域 RD
                 all_mask_s = audio_prompt <= low
                 all_mask_a = audio_prompt >= high
                 uncertain_mask = (audio_prompt > low) & (audio_prompt < high)
@@ -2214,7 +2214,7 @@ class Mask2FormerTransformerModule(nn.Module):
                 sample_uncertainty = entropy_map.mean(dim=-1) + 5.0 * penalty_map.mean(dim=-1)
                 sample_weights = F.softmax(sample_uncertainty.detach(), dim=0) * 5
                 loss_conf += (sample_uncertainty * sample_weights).mean()
-
+                # RD
 
 
 
