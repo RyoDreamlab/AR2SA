@@ -2271,6 +2271,7 @@ class Mask2FormerTransformerModule(nn.Module):
                     a_center = a_Feat.mean(0, keepdim=True)
 
                     # 计算不确定像素的拉力与推力
+                    # 引导不确定区域中的视觉特征向音频目标或静音类别中的一个靠拢，同时拉开与另一个类别的相对距离，实现更明确的特征归属
                     if u_Feat.shape[0] > 0:
                         x_norm = torch.clamp(torch.sum(u_Feat*u_Feat, dim=-1), max=1-1e-5)
                         y_norm_s = torch.clamp(torch.sum(s_center*s_center, dim=-1), max=1-1e-5)
@@ -2296,7 +2297,7 @@ class Mask2FormerTransformerModule(nn.Module):
                     s_norm = F.normalize(s_center, dim=-1)
                     a_norm = F.normalize(a_center, dim=-1)
                     orth_loss = ((s_norm * a_norm).sum(-1)) ** 2
-                    loss_mmd += 0.5 * orth_loss.mean() / batch_size # 鼓励两个中心的方向正交，即余弦相似度趋于 0，不是趋于 −1
+                    loss_mmd += 0.5 * orth_loss.mean() / batch_size # 鼓励两个中心的方向正交，余弦相似度趋于 0
                     # ODS
 
                 # 将位置编码反馈回特征中 (根据音频 Mask 修正)
