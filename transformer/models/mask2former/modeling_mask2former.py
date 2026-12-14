@@ -2260,6 +2260,8 @@ class Mask2FormerTransformerModule(nn.Module):
                         dist_to_silence = torch.norm(b_feat - s_center_fixed, dim=-1)
                         loss_mmd += 0.2 * dist_to_silence.mean() / batch_size
                         continue 
+
+                    
             
                     # --- 处理含物体样本 ---
                     s_Feat = b_feat[b_mask_s]
@@ -2267,9 +2269,23 @@ class Mask2FormerTransformerModule(nn.Module):
                     u_Feat = b_feat[b_mask_u]
                     if s_Feat.shape[0] < 5: 
                         continue
-            
+                    # 提取 Audio / Silence 中心
                     s_center = s_Feat.mean(0, keepdim=True)
                     a_center = a_Feat.mean(0, keepdim=True)
+
+                    # 中心分离与正交损失 类间距惩罚 (让物体中心与背景中心拉开) 欧式距离
+                    diff_centers = s_center - a_center
+                    d_cluster = torch.sqrt(torch.sum((diff_centers @ inv_cov) * diff_centers, dim=-1)).mean()
+                    loss_mmd += (-0.05 * d_cluster / batch_size)#-0.1->0.05 鼓励两个中心的马氏距离增大
+                    # 正交分解
+                    s_norm = F.normalize(s_center, dim=-1)
+                    a_norm = F.normalize(a_center, dim=-1)
+                    orth_loss = ((s_norm * a_norm).sum(-1)) ** 2
+                    loss_mmd += 0.5 * orth_loss.mean() / batch_size
+
+
+
+                    
                     # 计算不确定像素的拉力与推力
                     if u_Feat.shape[0] > 0:
                         x_norm = torch.clamp(torch.sum(u_Feat*u_Feat, dim=-1), max=1-1e-5)
@@ -2289,15 +2305,7 @@ class Mask2FormerTransformerModule(nn.Module):
                         push_dist = torch.max(d_to_s, d_to_a)
                         loss_mmd += (pull_dist / (push_dist + 1e-6)).mean() / batch_size
                         
-                    # 类间距惩罚 (让物体中心与背景中心拉开) 欧式距离
-                    diff_centers = s_center - a_center
-                    d_cluster = torch.sqrt(torch.sum((diff_centers @ inv_cov) * diff_centers, dim=-1)).mean()
-                    loss_mmd += (-0.05 * d_cluster / batch_size)#-0.1->0.05
-                    # 正交分解
-                    s_norm = F.normalize(s_center, dim=-1)
-                    a_norm = F.normalize(a_center, dim=-1)
-                    orth_loss = ((s_norm * a_norm).sum(-1)) ** 2
-                    loss_mmd += 0.5 * orth_loss.mean() / batch_size
+                    
             
                 # 将位置编码反馈回特征中 (根据音频 Mask 修正)
                 position_embed[audio_prompt <= low] += self.silence_embed.weight
