@@ -2229,9 +2229,10 @@ class Mask2FormerTransformerModule(nn.Module):
                 # RD
 
 
-
+                # ODS
                 
                 # 收集整个 Batch 的特征用于计算协方差
+                # 为 ODS 提供一个考虑特征尺度和相关性的距离度量，判断 audio silence 两个中心相隔多远
                 all_s_feat = position_embed[all_mask_s]
                 all_a_feat = position_embed[all_mask_a]
                 inv_cov = torch.eye(position_embed.shape[-1], device=position_embed.device)
@@ -2283,7 +2284,7 @@ class Mask2FormerTransformerModule(nn.Module):
                     orth_loss = ((s_norm * a_norm).sum(-1)) ** 2
                     loss_mmd += 0.5 * orth_loss.mean() / batch_size # 鼓励两个中心的方向正交，即余弦相似度趋于 0，不是趋于 −1
 
-
+                    # ODS
 
                     
                     # 计算不确定像素的拉力与推力
