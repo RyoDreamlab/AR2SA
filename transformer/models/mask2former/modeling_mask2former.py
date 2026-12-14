@@ -2243,44 +2243,45 @@ class Mask2FormerTransformerModule(nn.Module):
                         loss_mmd += 0.2 * dist_to_silence.mean() / batch_size
                         continue 
 
-                # ODS
-                
-                # 收集整个 Batch 的特征用于计算协方差
-                # 为 ODS 提供一个考虑特征尺度和相关性的距离度量，判断 audio silence 两个中心相隔多远
-                all_s_feat = position_embed[all_mask_s]
-                all_a_feat = position_embed[all_mask_a]
-                inv_cov = torch.eye(position_embed.shape[-1], device=position_embed.device)
-                
-                if all_a_feat.shape[0] > 10: # 如果 batch 内有足够的物体像素
-                    feat_combined = torch.cat([all_s_feat, all_a_feat], dim=0)
-                    mean_global = feat_combined.mean(0, keepdim=True)
-                    feat_centered = feat_combined - mean_global
-                    cov = (feat_centered.T @ feat_centered) / (feat_centered.shape[0] - 1)
-                    cov = cov + 1e-5 * torch.eye(cov.shape[0], device=cov.device)
-                    inv_cov = torch.inverse(cov)
-                    # --- 处理含物体样本 ---
-                    s_Feat = b_feat[b_mask_s]
-                    a_Feat = b_feat[b_mask_a]
-                    u_Feat = b_feat[b_mask_u]
-                    if s_Feat.shape[0] < 5: 
-                        continue
-                    # 提取 Audio / Silence 中心
-                    s_center = s_Feat.mean(0, keepdim=True)
-                    a_center = a_Feat.mean(0, keepdim=True)
-
-                    # 中心分离与正交损失 类间距惩罚 (让物体中心与背景中心拉开)
-                    diff_centers = s_center - a_center
-                    d_cluster = torch.sqrt(torch.sum((diff_centers @ inv_cov) * diff_centers, dim=-1)).mean() # 只有 inv_cov 为单位矩阵时才是欧氏距离 -> 马氏距离考虑了不同特征维度的方差和相关性
-                    loss_mmd += (-0.05 * d_cluster / batch_size)#-0.1->0.05 鼓励两个中心的马氏距离增大
-                    # 正交分解
-                    s_norm = F.normalize(s_center, dim=-1)
-                    a_norm = F.normalize(a_center, dim=-1)
-                    orth_loss = ((s_norm * a_norm).sum(-1)) ** 2
-                    loss_mmd += 0.5 * orth_loss.mean() / batch_size # 鼓励两个中心的方向正交，即余弦相似度趋于 0，不是趋于 −1
-
-                # ODS
-
+                    # ODS
                     
+                    # 收集整个 Batch 的特征用于计算协方差
+                    # 为 ODS 提供一个考虑特征尺度和相关性的距离度量，判断 audio silence 两个中心相隔多远
+                    all_s_feat = position_embed[all_mask_s]
+                    all_a_feat = position_embed[all_mask_a]
+                    inv_cov = torch.eye(position_embed.shape[-1], device=position_embed.device)
+                    
+                    if all_a_feat.shape[0] > 10: # 如果 batch 内有足够的物体像素
+                        feat_combined = torch.cat([all_s_feat, all_a_feat], dim=0)
+                        mean_global = feat_combined.mean(0, keepdim=True)
+                        feat_centered = feat_combined - mean_global
+                        cov = (feat_centered.T @ feat_centered) / (feat_centered.shape[0] - 1)
+                        cov = cov + 1e-5 * torch.eye(cov.shape[0], device=cov.device)
+                        inv_cov = torch.inverse(cov)
+                        # --- 处理含物体样本 ---
+                        s_Feat = b_feat[b_mask_s]
+                        a_Feat = b_feat[b_mask_a]
+                        u_Feat = b_feat[b_mask_u]
+                        if s_Feat.shape[0] < 5: 
+                            continue
+                        # 提取 Audio / Silence 中心
+                        s_center = s_Feat.mean(0, keepdim=True)
+                        a_center = a_Feat.mean(0, keepdim=True)
+    
+                        # 中心分离与正交损失 类间距惩罚 (让物体中心与背景中心拉开)
+                        diff_centers = s_center - a_center
+                        d_cluster = torch.sqrt(torch.sum((diff_centers @ inv_cov) * diff_centers, dim=-1)).mean() # 只有 inv_cov 为单位矩阵时才是欧氏距离 -> 马氏距离考虑了不同特征维度的方差和相关性
+                        loss_mmd += (-0.05 * d_cluster / batch_size)#-0.1->0.05 鼓励两个中心的马氏距离增大
+                        # 正交分解
+                        s_norm = F.normalize(s_center, dim=-1)
+                        a_norm = F.normalize(a_center, dim=-1)
+                        orth_loss = ((s_norm * a_norm).sum(-1)) ** 2
+                        loss_mmd += 0.5 * orth_loss.mean() / batch_size # 鼓励两个中心的方向正交，相似度趋于 0 (其实会不会-1更好呢?)
+    
+                    # ODS
+
+                    # HARD
+                    # 引导不确定区域中的视觉特征向音频目标或静音类别中的一个靠拢，同时拉开与另一个类别的相对距离，实现更明确的特征归属
                     # 计算不确定像素的拉力与推力
                     if u_Feat.shape[0] > 0:
                         x_norm = torch.clamp(torch.sum(u_Feat*u_Feat, dim=-1), max=1-1e-5)
@@ -2299,7 +2300,7 @@ class Mask2FormerTransformerModule(nn.Module):
                         pull_dist = torch.min(d_to_s, d_to_a)
                         push_dist = torch.max(d_to_s, d_to_a)
                         loss_mmd += (pull_dist / (push_dist + 1e-6)).mean() / batch_size
-                        
+                    # HARD
                     
             
                 # 将位置编码反馈回特征中 (根据音频 Mask 修正)
