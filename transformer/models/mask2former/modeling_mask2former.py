@@ -2199,9 +2199,10 @@ class Mask2FormerTransformerModule(nn.Module):
                 H, W = size_list[-1]
                 position_embed = self.position_embedder(multi_scale_features[i], None).flatten(2).permute(0, 2, 1) # [B, HW, C]
                 audio_prompt = nn.functional.interpolate(audio_boost_mask.unsqueeze(1), size=size_list[-1], mode="bilinear").flatten(2).squeeze(1) # [B, HW]
-
+                # 区分三个区域
                 all_mask_s = audio_prompt <= low
                 all_mask_a = audio_prompt >= high
+                uncertain_mask = (audio_prompt > low) & (audio_prompt < high)
                 # 收集整个 Batch 的特征用于计算协方差
                 all_s_feat = position_embed[all_mask_s]
                 all_a_feat = position_embed[all_mask_a]
@@ -2216,7 +2217,7 @@ class Mask2FormerTransformerModule(nn.Module):
                     inv_cov = torch.inverse(cov)
                 entropy_map = -(audio_prompt * torch.log(audio_prompt + eps) + (1 - audio_prompt) * torch.log(1 - audio_prompt + eps))
                 entropy_map = entropy_map / torch.log(torch.tensor(2.0, device=audio_prompt.device))
-                uncertain_mask = (audio_prompt > low) & (audio_prompt < high)
+                
                 penalty_map = torch.zeros_like(audio_prompt)
                 penalty_map[uncertain_mask] = 1.0 - 4.0 * (audio_prompt[uncertain_mask] - 0.5) ** 2
                 
